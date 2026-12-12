@@ -1,0 +1,46 @@
+name: Private route pilot
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: synthetic-private-route-pilot
+  cancel-in-progress: false
+jobs:
+  roundtrip:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Link a synthetic iPhoneOS executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          work="$RUNNER_TEMP/route-pilot"
+          mkdir -p "$work"
+          printf '%s\n' 'int main(void) { return 0; }' > "$work/main.c"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=17.0 "$work/main.c" -o "$work/probe"
+          xcrun vtool -show-build "$work/probe" | grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)'
+      - name: Verify authenticated private round trip
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_ROUTE_PILOT_TOKEN }}
+          PILOT_REPO: ${{ secrets.PRIVATE_ROUTE_PILOT_REPO }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$PILOT_REPO"
+          [[ "$PILOT_REPO" == */ios-build-route-pilot ]]
+          [[ "$(gh api "repos/$PILOT_REPO" --jq .private)" == true ]]
+          work="$RUNNER_TEMP/route-pilot"
+          trap 'rm -rf -- "$work"' EXIT
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$PILOT_REPO/contents/synthetic-input.txt" > "$work/received.txt"
+          printf 'SYNTHETIC-IOS-ROUTE-PILOT-V1\n' > "$work/expected.txt"
+          cmp "$work/received.txt" "$work/expected.txt"
+          out="$work/synthetic-result.txt"
+          printf 'SYNTHETIC-ROUNDTRIP-OK\n' > "$out"
+          release_id=$(gh api --method POST "repos/$PILOT_REPO/releases" -f tag_name=synthetic-roundtrip -f name='Synthetic round-trip' -F draft=true --jq .id)
+          gh release upload synthetic-roundtrip "$out" -R "$PILOT_REPO" >/dev/null
+          asset_id=$(gh api "repos/$PILOT_REPO/releases/$release_id/assets" --jq '.[] | select(.name == "synthetic-result.txt") | .id')
+          test -n "$asset_id"
+          gh api -H 'Accept: application/octet-stream' "repos/$PILOT_REPO/releases/assets/$asset_id" > "$work/verified.txt"
+          cmp "$out" "$work/verified.txt"
+          printf '%s\n' 'Private synthetic round trip verified.'
