@@ -1,0 +1,17 @@
+name: Build independent iOS probe
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: ios-probe
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash build.sh
