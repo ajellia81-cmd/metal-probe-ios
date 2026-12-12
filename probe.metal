@@ -1,8 +1,8 @@
 #include <metal_stdlib>
 using namespace metal;
-vertex float4 vs(uint i [[vertex_id]], constant float2 *p [[buffer(0)]]) {
-    return float4(p[i], 0, 1);
+struct Vertex { float4 position; float4 color; };
+struct Varying { float4 position [[position]]; float4 color; };
+vertex Varying vs(uint index [[vertex_id]], const device Vertex *vertices [[buffer(0)]]) {
+    return {vertices[index].position, vertices[index].color};
 }
-fragment float4 fs(constant float4 &color [[buffer(0)]]) {
-    return color;
-}
+fragment float4 fs(Varying in [[stage_in]]) { return in.color; }
